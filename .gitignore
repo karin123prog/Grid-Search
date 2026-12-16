@@ -1,0 +1,10 @@
+# Microdatos originales del INEI (pesados; se descargan del portal)
+datos/
+
+# R / Positron / Quarto
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+.quarto/
+*_files/
