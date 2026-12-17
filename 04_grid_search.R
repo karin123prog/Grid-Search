@@ -53,7 +53,10 @@ tr10 <- if (exists("transform_log10", asNamespace("scales"))) scales::transform_
 fmt  <- function(x) format(signif(x, 2), scientific = FALSE, drop0trailing = TRUE, trim = TRUE)
 
 # ---- Datos ----------------------------------------------------------------------
-predictoras <- c("cultivo_grupo", "tipo_cultivo", "sup_sembrada", "n_cultivos_parcela",
+# sup_sembrada NO entra al modelo: en los cultivos permanentes la ENA la registra como 0
+# si hubo cosecha y con su valor real solo si hubo pérdida, así que delata la respuesta
+# (fuga de datos). El efecto de quitarla se mide en 05_evaluacion.R.
+predictoras <- c("cultivo_grupo", "tipo_cultivo", "n_cultivos_parcela",
                  "provincia", "latitud", "longitud", "anios_experiencia", "n_parcelas",
                  "sup_total_ha", "ua_con_riego", "capacitacion", "asistencia_tecnica",
                  "tam_familia", "sexo", "edad", "educacion", "lengua")
@@ -85,9 +88,7 @@ cat("Entrenamiento:", nrow(entrenamiento), "| muestra de búsqueda:", nrow(muest
 # ---- Receta: todo el preprocesamiento dentro del flujo (sin fuga) --------------
 receta <- recipe(y ~ ., data = muestra_ajuste) |>
   update_role(NSEGM, new_role = "id") |>
-  step_impute_median(sup_sembrada) |>
-  step_mutate(sup_sembrada = log10(sup_sembrada + 0.01),
-              sup_total_ha = log10(sup_total_ha + 0.01)) |>
+  step_mutate(sup_total_ha = log10(sup_total_ha + 0.01)) |>
   step_other(cultivo_grupo, provincia, threshold = 0.01) |>
   step_dummy(all_nominal_predictors()) |>
   step_zv(all_predictors()) |>
@@ -145,7 +146,7 @@ write_csv(met5 |> select(cost, rbf_sigma, mean, std_err), "resultados/grid_malla
 g <- ggplot(met5, aes(gamma, C, fill = mean)) +
   geom_tile(color = "white", linewidth = 1) +
   geom_text(aes(label = sprintf("%.3f", mean)), size = 4.2,
-            color = ifelse(met5$mean > median(met5$mean), "white", "grey20")) +
+            color = ifelse(met5$mean > mean(range(met5$mean)) - 0.01, "white", "grey20")) +
   geom_tile(data = mejor5, fill = NA, color = NARANJA, linewidth = 2) +
   scale_fill_gradient(low = "#eef4ec", high = VERDE_OSC, name = "ROC AUC") +
   labs(title = "Búsqueda en malla 5 x 5 del SVM radial",
@@ -263,7 +264,7 @@ mejor_rf <- met_rf |> slice_max(mean, n = 1, with_ties = FALSE)
 g <- ggplot(met_rf, aes(factor(mtry), factor(min_n), fill = mean)) +
   geom_tile(color = "white", linewidth = 1) +
   geom_text(aes(label = sprintf("%.3f", mean)), size = 4,
-            color = ifelse(met_rf$mean > median(met_rf$mean), "white", "grey20")) +
+            color = ifelse(met_rf$mean > mean(range(met_rf$mean)), "white", "grey20")) +
   geom_tile(data = mejor_rf, fill = NA, color = NARANJA, linewidth = 2) +
   scale_fill_gradient(low = "#eef4ec", high = VERDE_OSC, name = "ROC AUC") +
   labs(title = "La misma búsqueda en malla en un random forest",
@@ -275,6 +276,15 @@ guardar(g, "G07_malla_random_forest.png", 9, 6.5)
 svm_defecto <- workflow(receta, svm_rbf() |> set_engine("kernlab") |> set_mode("classification"))
 set.seed(SEMILLA)
 cv_defecto <- fit_resamples(svm_defecto, pliegues, metrics = metrica)
+
+# El mismo pliegue con y sin ajuste: comparación pareada (la usa 05_evaluacion.R)
+bind_rows(
+  collect_metrics(cv_defecto, summarize = FALSE) |> transmute(pliegue = id, modelo = "Por defecto", auc = .estimate),
+  collect_metrics(fino$res, summarize = FALSE) |> filter(.config == mejor_fino$.config) |>
+    transmute(pliegue = id, modelo = "Con malla", auc = .estimate)
+) |> write_csv("resultados/grid_pliegues_defecto_vs_malla.csv")
+write_csv(met_rf |> select(mtry, min_n, mean, std_err), "resultados/grid_malla_random_forest.csv")
+write_csv(met_res |> select(malla, cost, rbf_sigma, mean, std_err), "resultados/grid_todas_las_mallas.csv")
 
 modelos <- list(
   "SVM por defecto"            = list(flujo = svm_defecto, cv = collect_metrics(cv_defecto)$mean),
@@ -291,7 +301,7 @@ for (nm in names(modelos)) {
   cat("\nReentrenando:", nm, "\n")
   set.seed(SEMILLA)
   ajuste <- fit(modelos[[nm]]$flujo, data = muestra_final)
-  p <- predict(ajuste, prueba, type = "prob") |> bind_cols(prueba |> select(y)) |> mutate(modelo = nm)
+  p <- predict(ajuste, prueba, type = "prob") |> bind_cols(prueba |> select(NSEGM, y)) |> mutate(modelo = nm)
   preds[[nm]] <- p
   comparacion[[nm]] <- tibble(modelo = nm,
                               auc_validacion = modelos[[nm]]$cv,
@@ -299,6 +309,8 @@ for (nm in names(modelos)) {
                               pr_auc_prueba_2025 = pr_auc(p, y, .pred_Si)$.estimate)
   if (nm == "SVM con búsqueda en malla") write_rds(ajuste, "resultados/modelo_final_svm.rds")
 }
+write_csv(bind_rows(preds) |> transmute(modelo, NSEGM, y, prob_si = round(.pred_Si, 5)),
+          "resultados/predicciones_2025.csv")
 comparacion <- bind_rows(comparacion) |> mutate(across(where(is.numeric), ~ round(.x, 4)))
 write_csv(comparacion, "resultados/grid_comparacion_modelos.csv")
 print(comparacion)
