@@ -132,7 +132,28 @@ base <- map_dfr(anios, construir) |>
     y_helada = case_when(perdida == 1 & helada == 1 ~ "Si",
                          perdida == 0 ~ "No"),
     y_frio   = case_when(perdida == 1 & (helada == 1 | granizada == 1) ~ "Si",
-                         perdida == 0 ~ "No")
+                         perdida == 0 ~ "No"),
+    # Los nombres de cultivo no son iguales en los dos capítulos
+    # (p. ej. "HABA" en pérdidas y "HABA GRANO SECO" en cosechados):
+    # se agrupan por especie para que el nombre no delate la respuesta.
+    cultivo_grupo = case_when(
+      str_detect(cultivo, "PAPA")                  ~ "Papa",
+      str_detect(cultivo, "QUINUA")                ~ "Quinua",
+      str_detect(cultivo, "CA[ÑN]IHUA|CA[ÑN]AHUA") ~ "Cañihua",
+      str_detect(cultivo, "CEBADA")                ~ "Cebada",
+      str_detect(cultivo, "AVENA")                 ~ "Avena",
+      str_detect(cultivo, "HABA")                  ~ "Haba",
+      str_detect(cultivo, "^OCA")                  ~ "Oca",
+      str_detect(cultivo, "OLLUCO|ULLUCO")         ~ "Olluco",
+      str_detect(cultivo, "ISA[ÑN]O|MASHUA")       ~ "Isaño",
+      str_detect(cultivo, "TRIGO")                 ~ "Trigo",
+      str_detect(cultivo, "MA[IÍ]Z")               ~ "Maíz",
+      str_detect(cultivo, "ARVEJA")                ~ "Arveja",
+      str_detect(cultivo, "ALFALFA")               ~ "Alfalfa",
+      str_detect(cultivo, "PASTO|RYE|GRASS|TR[EÉ]BOL|DACTYLIS|FESTUCA") ~ "Pastos cultivados",
+      TRUE ~ "Otros"),
+    # Superficies mayores a 50 ha por cultivo son registros en otra unidad: se dejan como NA
+    sup_sembrada = if_else(sup_sembrada > 50, NA_real_, sup_sembrada)
   )
 
 base_modelo <- base |> filter(!is.na(y_helada))
@@ -155,11 +176,16 @@ cat("\n========== BASE PARA EL MODELO (y_helada) ==========\n")
 base_modelo |> count(anio, y_helada) |>
   group_by(anio) |> mutate(pct = round(100 * n / sum(n), 1)) |> print()
 
-cat("\n========== CULTIVOS MÁS FRECUENTES (tasa de pérdida por helada) ==========\n")
+cat("\n========== GRUPOS DE CULTIVO (tasa de pérdida por helada) ==========\n")
 base_modelo |>
-  group_by(cultivo) |>
+  group_by(cultivo_grupo) |>
   summarise(n = n(), pct_helada = round(100 * mean(y_helada == "Si"), 1)) |>
   arrange(desc(n)) |> print(n = 15)
+
+nombres <- base_modelo |> count(cultivo_grupo, cultivo, y_helada) |>
+  pivot_wider(names_from = y_helada, values_from = n, values_fill = 0) |>
+  arrange(cultivo_grupo, desc(No))
+write_csv(nombres, "resultados/control_nombres_cultivo.csv")
 
 cat("\n========== SUPERFICIE SEMBRADA (revisar unidades) ==========\n")
 print(quantile(base_modelo$sup_sembrada, c(0, .1, .25, .5, .75, .9, .99, 1), na.rm = TRUE))
