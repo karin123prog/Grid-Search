@@ -1,0 +1,352 @@
+---
+title: "Grid Search: cultivos perdidos por helada en Puno"
+author: "Tania Karin Butron Maquera · Docente: Fred Torres Cruz"
+lang: es
+format:
+  dashboard:
+    theme: [cosmo, estilos.scss]
+    orientation: rows
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: preparar
+library(dplyr); library(readr); library(tidyr); library(plotly); library(knitr)
+
+leer <- function(x) read_csv(file.path("resultados", x), show_col_types = FALSE)
+num  <- function(x, d = 3) formatC(x, digits = d, format = "f", decimal.mark = ",")
+pct  <- function(x, d = 1) paste0(num(100 * x, d), " %")
+mil  <- function(x) format(x, big.mark = " ", scientific = FALSE, trim = TRUE)
+pot  <- function(x) format(signif(x, 2), scientific = FALSE, drop0trailing = TRUE, trim = TRUE, decimal.mark = ",")
+
+VERDE <- "#3f8f2f"; VERDE_OSC <- "#1d3a1b"; HIELO <- "#5aa9d6"; NARANJA <- "#e5a648"; GRIS <- "#9a9a9a"
+escala <- list(c(0, "#eef4ec"), c(0.5, "#8fbf83"), c(1, VERDE_OSC))
+
+anio     <- leer("eda_tasa_anio.csv")
+cultivo  <- leer("eda_tasa_cultivo.csv") |> arrange(tasa)
+mallas   <- leer("grid_todas_las_mallas.csv")
+resumen  <- leer("grid_resumen_mallas.csv")
+una_se   <- leer("eval_regla_1se.csv")
+fino     <- leer("grid_grueso_a_fino.csv")
+maldi    <- leer("grid_maldicion.csv")
+pares    <- leer("eval_pliegues_pareados.csv")
+compara  <- leer("grid_comparacion_modelos.csv")
+ic       <- leer("eval_ic_auc_2025.csv")
+difs     <- leer("eval_diferencias_auc.csv")
+captura  <- leer("eval_captura.csv")
+fuga     <- leer("eval_efecto_fuga.csv")
+
+mejor <- una_se |> slice_max(mean, n = 1, with_ties = FALSE)
+peor  <- una_se |> slice_min(mean, n = 1, with_ties = FALSE)
+top20 <- captura |> filter(abs(revisado - .2) < 1e-9)
+gana  <- ic |> slice_max(auc, n = 1)
+
+limpio <- function(p, ...) p |>
+  layout(font = list(size = 15), separators = ", ", paper_bgcolor = "rgba(0,0,0,0)",
+         plot_bgcolor = "rgba(0,0,0,0)", ...) |>
+  config(displayModeBar = FALSE, locale = "es")
+```
+
+# Problema
+
+## Row {height=22%}
+
+```{r}
+#| content: valuebox
+#| title: "Cultivos analizados (2023-2025)"
+#| icon: flower1
+#| color: success
+list(value = mil(sum(anio$cultivos)))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Perdidos por helada"
+#| icon: snow
+#| color: info
+list(value = paste0(mil(sum(anio$perdidos)), " · ", pct(sum(anio$perdidos) / sum(anio$cultivos))))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Entrenamiento: 2023 y 2024"
+#| icon: gear
+#| color: secondary
+list(value = mil(sum(anio$cultivos[anio$anio < 2025])))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Prueba final: 2025"
+#| icon: lock
+#| color: warning
+list(value = mil(anio$cultivos[anio$anio == 2025]))
+```
+
+## Row {height=78%}
+
+```{r}
+#| title: "La helada cambia mucho de un año a otro"
+plot_ly(anio, x = ~factor(anio), y = ~100 * tasa, type = "bar", marker = list(color = HIELO),
+        text = ~pct(tasa), textposition = "outside", cliponaxis = FALSE, hoverinfo = "none") |>
+  limpio(xaxis = list(title = ""), yaxis = list(title = "% de cultivos perdidos", range = c(0, 28)))
+```
+
+```{r}
+#| title: "Quinua, arveja y cañihua son los cultivos más afectados"
+plot_ly(cultivo, y = ~factor(cultivo_grupo, levels = cultivo_grupo), x = ~100 * tasa, type = "bar",
+        orientation = "h", marker = list(color = ifelse(cultivo$tasa > .2, HIELO, "#cfcfcf")),
+        text = ~pct(tasa, 0), textposition = "outside", cliponaxis = FALSE,
+        hovertext = ~paste0(cultivo_grupo, ": ", mil(n), " registros"), hoverinfo = "text") |>
+  limpio(xaxis = list(title = "% perdido por helada", range = c(0, 52)), yaxis = list(title = "", dtick = 1))
+```
+
+# Malla
+
+## Row {height=72%}
+
+### {.tabset width=60%}
+
+```{r}
+mapa <- function(nombre, etiquetas = TRUE) {
+  d <- mallas |> filter(malla == nombre)
+  ej <- sort(unique(d$rbf_sigma)); ec <- sort(unique(d$cost))
+  z <- matrix(NA_real_, length(ec), length(ej))
+  z[cbind(match(d$cost, ec), match(d$rbf_sigma, ej))] <- d$mean
+  b <- d |> slice_max(mean, n = 1, with_ties = FALSE)
+  p <- plot_ly(x = pot(ej), y = pot(ec), z = z, type = "heatmap", colorscale = escala,
+               zmin = .6, zmax = .78, xgap = 4, ygap = 4, colorbar = list(title = "AUC"),
+               text = matrix(num(z), nrow(z)), texttemplate = if (etiquetas) "%{text}" else NULL,
+               hovertemplate = "C = %{y}<br>γ = %{x}<br>AUC = %{text}<extra></extra>") |>
+    add_markers(x = pot(b$rbf_sigma), y = pot(b$cost), inherit = FALSE, showlegend = FALSE, hoverinfo = "none",
+                marker = list(symbol = "square-open", size = if (etiquetas) 62 else 34, color = NARANJA,
+                              line = list(width = 5)))
+  limpio(p, xaxis = list(title = "γ (rbf_sigma)", type = "category", categoryorder = "array", categoryarray = pot(ej)),
+         yaxis = list(title = "C (cost)", type = "category", categoryorder = "array", categoryarray = pot(ec)))
+}
+```
+
+```{r}
+#| title: "5 × 5"
+mapa("Malla 5 x 5")
+```
+
+```{r}
+#| title: "3 × 3"
+mapa("Malla 3 x 3")
+```
+
+```{r}
+#| title: "9 × 9"
+mapa("Malla 9 x 9", FALSE)
+```
+
+```{r}
+#| title: "Superficie 3D"
+d <- mallas |> filter(malla == "Malla 9 x 9")
+ej <- sort(unique(d$rbf_sigma)); ec <- sort(unique(d$cost))
+z <- matrix(NA_real_, length(ec), length(ej)); z[cbind(match(d$cost, ec), match(d$rbf_sigma, ej))] <- d$mean
+plot_ly(x = log10(ej), y = log10(ec), z = z, type = "surface", colorscale = escala, showscale = FALSE,
+        hovertemplate = "AUC = %{z:.3f}<extra></extra>") |>
+  limpio(scene = list(xaxis = list(title = "log10 γ"), yaxis = list(title = "log10 C"), zaxis = list(title = "AUC"),
+                      camera = list(eye = list(x = 1.7, y = -1.5, z = .9))))
+```
+
+### {width=40%}
+
+```{r}
+#| title: "¿Qué celdas empatan con la mejor?"
+ej <- sort(unique(una_se$rbf_sigma)); ec <- sort(unique(una_se$cost))
+z <- matrix(0, 5, 5); z[cbind(match(una_se$cost, ec), match(una_se$rbf_sigma, ej))] <- as.numeric(una_se$empata)
+plot_ly(x = pot(ej), y = pot(ec), z = z, type = "heatmap", showscale = FALSE, xgap = 4, ygap = 4,
+        zmin = 0, zmax = 1, colorscale = list(c(0, "#e6e6e6"), c(1, VERDE)),
+        text = matrix(ifelse(z == 1, "empata", ""), 5), texttemplate = "%{text}", hoverinfo = "none") |>
+  limpio(xaxis = list(title = "γ", type = "category"), yaxis = list(title = "C", type = "category"))
+```
+
+## Row {height=28%}
+
+```{r}
+#| content: valuebox
+#| title: "Mejor combinación en la malla 5 × 5"
+#| color: success
+list(value = paste0("C ", pot(mejor$cost), " · γ ", pot(mejor$rbf_sigma)))
+```
+
+```{r}
+#| content: valuebox
+#| title: "AUC de la mejor y de la peor celda"
+#| color: info
+list(value = paste0(num(mejor$mean), " / ", num(peor$mean)))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Celdas a menos de 1 error estándar"
+#| color: warning
+list(value = paste0(sum(una_se$empata), " de ", nrow(una_se)))
+```
+
+# Costo
+
+## Row
+
+```{r}
+#| title: "Más celdas, casi el mismo puntaje"
+plot_ly(resumen, x = ~ajustes, y = ~mejor_auc, type = "scatter", mode = "lines+markers+text",
+        line = list(color = VERDE, width = 4), marker = list(size = 16, color = VERDE_OSC),
+        text = ~paste0(sub("Malla ", "", malla), "<br>", num(mejor_auc)), textposition = "top center",
+        hoverinfo = "none") |>
+  limpio(xaxis = list(title = "Ajustes (celdas × 5 pliegues)", range = c(0, 450)),
+         yaxis = list(title = "Mejor AUC", range = c(.70, .82)))
+```
+
+```{r}
+#| title: "El tiempo sí crece (segundos)"
+plot_ly(resumen, x = ~factor(sub("Malla ", "", malla), levels = sub("Malla ", "", malla)), y = ~tiempo_s,
+        type = "bar", marker = list(color = NARANJA), text = ~num(tiempo_s, 0), textposition = "outside",
+        cliponaxis = FALSE, hoverinfo = "none") |>
+  limpio(xaxis = list(title = ""), yaxis = list(title = "Segundos"))
+```
+
+```{r}
+#| title: "Con más hiperparámetros explota (5 valores cada uno)"
+plot_ly(maldi, x = ~factor(hiperparametros), y = ~ajustes, type = "bar",
+        marker = list(color = ifelse(maldi$hiperparametros <= 2, VERDE, NARANJA)),
+        text = ~mil(ajustes), textposition = "outside", cliponaxis = FALSE, hoverinfo = "none") |>
+  limpio(xaxis = list(title = "Hiperparámetros"), yaxis = list(title = "Ajustes (escala log)", type = "log"))
+```
+
+# Comparación
+
+## Row {height=58%}
+
+```{r}
+#| title: "AUC en 2025, con intervalo de confianza del 95 %"
+d <- ic |> arrange(auc)
+plot_ly(d, x = ~auc, y = ~factor(modelo, levels = modelo), type = "scatter", mode = "markers+text",
+        marker = list(size = 16, color = VERDE_OSC), text = ~num(auc), textposition = "top center",
+        error_x = list(type = "data", symmetric = FALSE, array = d$ic_sup - d$auc,
+                       arrayminus = d$auc - d$ic_inf, color = HIELO, thickness = 4, width = 8),
+        hovertext = ~paste0(num(ic_inf), " a ", num(ic_sup)), hoverinfo = "text") |>
+  limpio(xaxis = list(title = "ROC AUC (0,5 = azar)", range = c(.5, .9)), yaxis = list(title = ""))
+```
+
+```{r}
+#| title: "Pérdidas detectadas según cuántos cultivos se revisan"
+plot_ly(captura, x = ~100 * revisado, y = ~100 * detectado, color = ~modelo, type = "scatter", mode = "lines",
+        line = list(width = 4),
+        colors = c("Logística con malla" = VERDE, "Random forest con malla" = HIELO,
+                   "SVM con búsqueda en malla" = NARANJA, "SVM por defecto" = GRIS),
+        hovertemplate = "Revisando %{x:.0f} %: %{y:.0f} % detectado") |>
+  limpio(xaxis = list(title = "% de cultivos revisados, del más al menos riesgoso"),
+         yaxis = list(title = "% de pérdidas detectadas"), legend = list(orientation = "h", y = -0.25))
+```
+
+## Row {height=42%}
+
+```{r}
+#| title: "Validación y prueba"
+compara |> arrange(desc(auc_prueba_2025)) |>
+  left_join(top20 |> select(modelo, detectado), by = "modelo") |>
+  transmute(Modelo = modelo, `Validación 2023-2024` = num(auc_validacion), `Prueba 2025` = num(auc_prueba_2025),
+            `Pérdidas detectadas en el 20 % de mayor riesgo` = pct(detectado, 0)) |>
+  kable(align = "lrrr")
+```
+
+```{r}
+#| title: "SVM por defecto y SVM con malla, pliegue por pliegue"
+plot_ly(pares, x = ~sub("Resample", "Pliegue ", pliegue)) |>
+  add_bars(y = ~`Por defecto`, name = "Por defecto", marker = list(color = GRIS), text = ~num(`Por defecto`), textposition = "outside") |>
+  add_bars(y = ~`Con malla`, name = "Con malla", marker = list(color = VERDE), text = ~num(`Con malla`), textposition = "outside") |>
+  limpio(barmode = "group", xaxis = list(title = ""), yaxis = list(title = "AUC", range = c(0, 1)),
+         legend = list(orientation = "h", y = 1.15))
+```
+
+# Código
+
+## Row
+
+### {.tabset}
+
+::: {.card title="1 · Datos y validación"}
+```r
+entrenamiento <- base |> filter(anio <  2025)   # 2023-2024
+prueba        <- base |> filter(anio == 2025)   # un año que el modelo nunca vio
+
+# Cultivos del mismo segmento quedan juntos en el mismo pliegue
+pliegues <- group_vfold_cv(muestra_ajuste, group = NSEGM, v = 5)
+
+# El preprocesamiento se recalcula dentro de cada pliegue (sin fuga)
+receta <- recipe(y ~ ., data = muestra_ajuste) |>
+  update_role(NSEGM, new_role = "id") |>
+  step_mutate(sup_total_ha = log10(sup_total_ha + 0.01)) |>
+  step_other(cultivo_grupo, provincia, threshold = 0.01) |>
+  step_dummy(all_nominal_predictors()) |>
+  step_zv(all_predictors()) |>
+  step_normalize(all_numeric_predictors())
+```
+:::
+
+::: {.card title="2 · La malla"}
+```r
+svm_spec <- svm_rbf(cost = tune(), rbf_sigma = tune()) |>   # las dos perillas
+  set_engine("kernlab") |>
+  set_mode("classification")
+
+malla <- grid_regular(
+  cost(range = c(-2, 2), trans = transform_log10()),        # C: 0.01 ... 100
+  rbf_sigma(range = c(-4, 0)),                              # gamma: 0.0001 ... 1
+  levels = 5                                                # 5 x 5 = 25 celdas
+)
+```
+:::
+
+::: {.card title="3 · La búsqueda"}
+```r
+busqueda <- tune_grid(
+  workflow(receta, svm_spec),
+  resamples = pliegues,               # 25 celdas x 5 pliegues = 125 ajustes
+  grid      = malla,
+  metrics   = metric_set(roc_auc)
+)
+show_best(busqueda, metric = "roc_auc")
+```
+:::
+
+::: {.card title="4 · El modelo final"}
+```r
+final <- finalize_workflow(workflow(receta, svm_spec),
+                           select_best(busqueda, metric = "roc_auc")) |>
+  fit(data = muestra_final)
+
+predict(final, prueba, type = "prob") |>     # se usa 2025 una sola vez
+  bind_cols(prueba) |>
+  roc_auc(y, .pred_Si)
+```
+:::
+
+# Conclusiones
+
+## Row
+
+::: {.card title="Qué aprendimos"}
+1. **Elegir mal cuesta.** En la malla 5 × 5 el AUC va de `r num(peor$mean)` a `r num(mejor$mean)`.
+2. **No hay un punto mágico.** `r sum(una_se$empata)` de 25 celdas empatan dentro de un error estándar, y la malla fina, que amplía C hasta 316, solo llega a `r num(fino$mejor_auc[2])`.
+3. **Más celdas no es mucho mejor.** Pasar de 9 a 81 celdas cambia el AUC en `r num(diff(range(resumen$mejor_auc)))` y exige 9 veces más ajustes.
+4. **En 2025, ajustar el SVM cambió el AUC en `r num(difs$diferencia[1])`** (IC 95 %: `r num(difs$ic_inf[1])` a `r num(difs$ic_sup[1])`).
+5. **El tipo de modelo importó más.** El mejor en 2025 fue `r tolower(gana$modelo)`, con `r num(gana$auc)`.
+:::
+
+::: {.card title="Límites"}
+- La búsqueda usa una muestra de 3 000 cultivos, porque el SVM se vuelve lento con más datos.
+- La helada depende del clima del año. El modelo no incluye temperatura ni altitud.
+- `sup_sembrada` se excluyó por fuga de datos: en cultivos permanentes solo aparece cuando hubo pérdida. Incluirla daba un AUC de `r num(fuga$auc_2025[2])` frente a `r num(fuga$auc_2025[1])` en la logística de control.
+- No se usan los factores de expansión: los porcentajes describen la muestra, no a todo Puno.
+
+**Fuente:** INEI, Encuesta Nacional Agropecuaria 2023-2025.
+:::

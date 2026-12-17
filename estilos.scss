@@ -1,0 +1,17 @@
+/*-- scss:defaults --*/
+$primary: #1d3a1b;
+$navbar-bg: #1d3a1b;
+$valuebox-bg-success: #3f8f2f;
+$valuebox-bg-info: #2f7fae;
+$valuebox-bg-warning: #a8620c;
+$valuebox-bg-secondary: #5c6b5a;
+$font-family-sans-serif: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+/*-- scss:rules --*/
+body { font-size: 1.1rem; }
+body, .card, .navbar, .bslib-value-box { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+.card-header { font-weight: 600; }
+.bslib-value-box .value-box-value, .bslib-value-box .value-box-value * { font-size: 1.9rem !important; }
+.card-body li { margin-bottom: .9rem; font-size: 1.25rem; line-height: 1.5; }
+pre.sourceCode { font-size: 1.25rem; }
+.navbar .nav-link { white-space: nowrap; }
+.navbar .navbar-brand, .navbar .navbar-title-text { font-size: 1.05rem; }
