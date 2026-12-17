@@ -1,6 +1,6 @@
 id,cost,rbf_sigma,.metric,.estimator,.estimate,.config
-Resample1,10,0.001,roc_auc,binary,0.7981494789795185,pre0_mod17_post0
-Resample2,10,0.001,roc_auc,binary,0.7760712441920495,pre0_mod17_post0
-Resample3,10,0.001,roc_auc,binary,0.8313055622700293,pre0_mod17_post0
-Resample4,10,0.001,roc_auc,binary,0.7405523482602591,pre0_mod17_post0
-Resample5,10,0.001,roc_auc,binary,0.7249582764375664,pre0_mod17_post0
+Resample1,100,0.001,roc_auc,binary,0.7763055455743203,pre0_mod22_post0
+Resample2,100,0.001,roc_auc,binary,0.7659783169850284,pre0_mod22_post0
+Resample3,100,0.001,roc_auc,binary,0.8313458491123465,pre0_mod22_post0
+Resample4,100,0.001,roc_auc,binary,0.7372444999219847,pre0_mod22_post0
+Resample5,100,0.001,roc_auc,binary,0.7570019723865877,pre0_mod22_post0

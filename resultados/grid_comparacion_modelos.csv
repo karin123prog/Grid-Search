@@ -1,5 +1,5 @@
 modelo,auc_validacion,auc_prueba_2025,pr_auc_prueba_2025
-SVM por defecto,0.7607,0.6834,0.3037
-SVM con búsqueda en malla,0.7754,0.6879,0.2979
-Random forest con malla,0.8216,0.7901,0.3829
-Logística con malla,0.8223,0.7995,0.3903
+SVM por defecto,0.7578,0.6727,0.2904
+SVM con búsqueda en malla,0.7743,0.6799,0.2942
+Random forest con malla,0.8104,0.7771,0.3781
+Logística con malla,0.8208,0.7934,0.3917

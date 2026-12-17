@@ -1,0 +1,11 @@
+pliegue,modelo,auc
+Resample1,Por defecto,0.779599353215954
+Resample2,Por defecto,0.7589829633453795
+Resample3,Por defecto,0.8067708752987941
+Resample4,Por defecto,0.735184896239663
+Resample5,Por defecto,0.7083598846912457
+Resample1,Con malla,0.7845400646784046
+Resample2,Con malla,0.7750129065565308
+Resample3,Con malla,0.8303521070018532
+Resample4,Con malla,0.7369636448743954
+Resample5,Con malla,0.7447731755424063
