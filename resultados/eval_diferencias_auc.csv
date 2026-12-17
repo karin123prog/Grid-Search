@@ -1,0 +1,4 @@
+comparacion,diferencia,ic_inf,ic_sup
+SVM con búsqueda en malla menos SVM por defecto,0.0071110556215229215,-0.004704627189396432,0.01940183174435028
+Logística con malla menos SVM con búsqueda en malla,0.11352573698988622,0.09490795916991376,0.13419613285753676
+Logística con malla menos Random forest con malla,0.016277980872285158,0.007793128258103127,0.024685119089182892
